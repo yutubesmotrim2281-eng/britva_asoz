@@ -1,0 +1,61 @@
+package net.minecraft.world.entity.monster;
+
+import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
+import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.raid.Raider;
+import net.minecraft.world.level.Level;
+
+public abstract class AbstractIllager extends Raider {
+   protected AbstractIllager(EntityType<? extends AbstractIllager> var1, Level var2) {
+      super(var1, var2);
+   }
+
+   @Override
+   public boolean canAttack(LivingEntity var1) {
+      return var1 instanceof AbstractVillager && var1.isBaby() ? false : super.canAttack(var1);
+   }
+
+   @Override
+   protected boolean considersEntityAsAlly(Entity var1) {
+      if (super.considersEntityAsAlly(var1)) {
+         return true;
+      } else {
+         return !var1.getType().is(EntityTypeTags.ILLAGER_FRIENDS) ? false : this.getTeam() == null && var1.getTeam() == null;
+      }
+   }
+
+   public AbstractIllager.IllagerArmPose getArmPose() {
+      return AbstractIllager.IllagerArmPose.CROSSED;
+   }
+
+   @Override
+   protected void registerGoals() {
+      super.registerGoals();
+   }
+
+   public enum IllagerArmPose {
+      CROSSED,
+      ATTACKING,
+      SPELLCASTING,
+      BOW_AND_ARROW,
+      CROSSBOW_HOLD,
+      CROSSBOW_CHARGE,
+      CELEBRATING,
+      NEUTRAL;
+   }
+
+   protected class RaiderOpenDoorGoal extends OpenDoorGoal {
+      public RaiderOpenDoorGoal(Raider var2) {
+         super(var2, false);
+      }
+
+      @Override
+      public boolean canUse() {
+         return super.canUse() && AbstractIllager.this.hasActiveRaid();
+      }
+   }
+}

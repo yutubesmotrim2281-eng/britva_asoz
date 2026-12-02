@@ -1,0 +1,144 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+// Official Minecraft 1.21.4 assetIndex reference; pinned to the version manifest.
+def minecraftAssetIndex = [
+    id: '19',
+    sha1: 'cb3cf5e7857aa9cab0d9626806f6f8b9dafd062b',
+    size: 464718L,
+    totalSize: 421706199L,
+    url: 'https://piston-meta.mojang.com/v1/packages/cb3cf5e7857aa9cab0d9626806f6f8b9dafd062b/19.json'
+]
+
+tasks.register('prepareAssets') {
+    group = 'application'
+    description = 'Проверяет SHA-1 и загружает официальные ассеты Minecraft 1.21.4.'
+    doLast {
+        File assetsDirectory = providers.gradleProperty('assetsDir')
+            .map { file(it) }
+            .getOrElse(layout.buildDirectory.dir('run/assets').get().asFile)
+        int threads = providers.gradleProperty('assetDownloadThreads').getOrElse('8').toInteger()
+        if (threads < 1 || threads > 32) {
+            throw new GradleException('assetDownloadThreads должен быть от 1 до 32.')
+        }
+
+        def matchesHash = { File target, String expectedHash, long expectedSize ->
+            if (!target.isFile() || target.length() != expectedSize) return false
+            MessageDigest digest = MessageDigest.getInstance('SHA-1')
+            target.withInputStream { stream ->
+                byte[] buffer = new byte[1024 * 1024]
+                int length
+                while ((length = stream.read(buffer)) != -1) digest.update(buffer, 0, length)
+            }
+            digest.digest().encodeHex().toString() == expectedHash
+        }
+
+        def downloadChecked = { File target, String url, String expectedHash, long expectedSize ->
+            if (matchesHash(target, expectedHash, expectedSize)) return false
+            target.parentFile.mkdirs()
+            Exception lastError = null
+            for (int attempt = 0; attempt < 4; attempt++) {
+                File partial = new File(target.parentFile, target.name + '.part-' + UUID.randomUUID())
+                try {
+                    def connection = URI.create(url).toURL().openConnection()
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 30000
+                    connection.setRequestProperty('User-Agent', 'BritvaSourceRecovery/1.0')
+                    connection.inputStream.withCloseable { input ->
+                        partial.withOutputStream { output -> input.transferTo(output) }
+                    }
+                    if (!matchesHash(partial, expectedHash, expectedSize)) {
+                        throw new IOException('SHA-1 или размер не совпал: ' + url)
+                    }
+                    Files.move(partial.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    return true
+                } catch (Exception failure) {
+                    lastError = failure
+                    Files.deleteIfExists(partial.toPath())
+                    if (attempt < 3) Thread.sleep(Math.min(attempt + 1, 3) * 1000L)
+                }
+            }
+            throw new GradleException('Не удалось загрузить и проверить ассет: ' + url, lastError)
+        }
+
+        long started = System.nanoTime()
+        File indexFile = new File(assetsDirectory, 'indexes/' + minecraftAssetIndex.id + '.json')
+        boolean indexDownloaded = downloadChecked(indexFile, minecraftAssetIndex.url,
+            minecraftAssetIndex.sha1, minecraftAssetIndex.size)
+        def index = new JsonSlurper().parse(indexFile, 'UTF-8')
+        Map<String, Long> objects = new LinkedHashMap<>()
+        index.objects.values().each { entry ->
+            String hash = entry.hash
+            long size = entry.size
+            if (!(hash ==~ /[0-9a-f]{40}/) || size < 0) {
+                throw new GradleException('Некорректная запись в asset index: ' + entry)
+            }
+            if (objects.containsKey(hash) && objects.get(hash) != size) {
+                throw new GradleException('Один SHA-1 имеет разные размеры в asset index: ' + hash)
+            }
+            objects.put(hash, size)
+        }
+
+        AtomicInteger verified = new AtomicInteger()
+        AtomicInteger downloaded = new AtomicInteger()
+        AtomicLong downloadedBytes = new AtomicLong()
+        AtomicLong verifiedBytes = new AtomicLong()
+        def executor = Executors.newFixedThreadPool(threads)
+        logger.lifecycle('Ассеты Minecraft 1.21.4: {} объектов; каталог {}.', objects.size(), assetsDirectory)
+        try {
+            def jobs = objects.collect { hash, size ->
+                executor.submit({
+                    File objectFile = new File(assetsDirectory, 'objects/' + hash.substring(0, 2) + '/' + hash)
+                    String url = 'https://resources.download.minecraft.net/' + hash.substring(0, 2) + '/' + hash
+                    if (downloadChecked(objectFile, url, hash, size)) {
+                        downloaded.incrementAndGet()
+                        downloadedBytes.addAndGet(size)
+                    }
+                    verifiedBytes.addAndGet(size)
+                    int count = verified.incrementAndGet()
+                    if (count % 250 == 0 || count == objects.size()) {
+                        logger.lifecycle('Ассеты: проверено {}/{}, загружено {}.', count, objects.size(), downloaded.get())
+                    }
+                    null
+                } as Callable)
+            }
+            jobs.each { it.get() }
+        } finally {
+            executor.shutdownNow()
+        }
+
+        def report = [
+            minecraftVersion: '1.21.4',
+            completedAt: Instant.now().toString(),
+            assetsDirectory: assetsDirectory.absolutePath,
+            assetIndex: minecraftAssetIndex,
+            assetIndexDownloaded: indexDownloaded,
+            logicalEntries: index.objects.size(),
+            uniqueObjects: objects.size(),
+            verifiedObjects: verified.get(),
+            downloadedObjects: downloaded.get(),
+            reusedObjects: verified.get() - downloaded.get(),
+            downloadedBytes: downloadedBytes.get(),
+            verifiedBytes: verifiedBytes.get(),
+            hashAlgorithm: 'SHA-1',
+            seconds: (System.nanoTime() - started) / 1000000000d
+        ]
+        File reportFile = layout.buildDirectory.file('reports/assets/coverage.json').get().asFile
+        reportFile.parentFile.mkdirs()
+        reportFile.setText(JsonOutput.prettyPrint(JsonOutput.toJson(report)), 'UTF-8')
+        logger.lifecycle('ASSET_HASH_COVERAGE_SUCCESS: проверено {}/{} объектов ({} байт).',
+            verified.get(), objects.size(), verifiedBytes.get())
+    }
+}
+
+tasks.named('runClient') {
+    dependsOn tasks.named('prepareAssets')
+}

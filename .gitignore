@@ -1,0 +1,11 @@
+/.gradle/
+/build/
+/out/
+/.idea/
+*.iml
+*.log
+/logs/
+/crash-reports/
+/recovery/
+/java/
+/minecraft.jar

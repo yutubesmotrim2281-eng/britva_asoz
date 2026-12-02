@@ -1,0 +1,74 @@
+package net.minecraft.world.level.storage.loot;
+
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Sets;
+import com.google.common.collect.Sets.SetView;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.util.context.ContextKeySet;
+
+public class ValidationContext {
+   private final ProblemReporter reporter;
+   private final ContextKeySet contextKeySet;
+   private final Optional<HolderGetter.Provider> resolver;
+   private final Set<ResourceKey<?>> visitedElements;
+
+   public boolean allowsReferences() {
+      return this.resolver.isPresent();
+   }
+
+   public ValidationContext setContextKeySet(ContextKeySet var1) {
+      return new ValidationContext(this.reporter, var1, this.resolver, this.visitedElements);
+   }
+
+   private ValidationContext(ProblemReporter var1, ContextKeySet var2, Optional<HolderGetter.Provider> var3, Set<ResourceKey<?>> var4) {
+      this.reporter = var1;
+      this.contextKeySet = var2;
+      this.resolver = var3;
+      this.visitedElements = var4;
+   }
+
+   public boolean hasVisitedElement(ResourceKey<?> var1) {
+      return this.visitedElements.contains(var1);
+   }
+
+   public ValidationContext enterElement(String var1, ResourceKey<?> var2) {
+      com.google.common.collect.ImmutableSet<net.minecraft.resources.ResourceKey<?>> var3 = ImmutableSet.<ResourceKey<?>>builder().addAll(this.visitedElements).add(var2).build();
+      return new ValidationContext(this.reporter.forChild(var1), this.contextKeySet, this.resolver, var3);
+   }
+
+   public void reportProblem(String var1) {
+      this.reporter.report(var1);
+   }
+
+   public void validateContextUsage(LootContextUser var1) {
+      java.util.Set<net.minecraft.util.context.ContextKey<?>> var2 = var1.getReferencedContextParams();
+      SetView var3 = Sets.difference(var2, this.contextKeySet.allowed());
+      if (!var3.isEmpty()) {
+         this.reporter.report("Parameters " + var3 + " are not provided in this context");
+      }
+   }
+
+   public ValidationContext(ProblemReporter var1, ContextKeySet var2, HolderGetter.Provider var3) {
+      this(var1, var2, Optional.of(var3), Set.of());
+   }
+
+   public ValidationContext(ProblemReporter var1, ContextKeySet var2) {
+      this(var1, var2, Optional.empty(), Set.of());
+   }
+
+   public ProblemReporter reporter() {
+      return this.reporter;
+   }
+
+   public HolderGetter.Provider resolver() {
+      return this.resolver.orElseThrow(() -> new UnsupportedOperationException("References not allowed"));
+   }
+
+   public ValidationContext forChild(String var1) {
+      return new ValidationContext(this.reporter.forChild(var1), this.contextKeySet, this.resolver, this.visitedElements);
+   }
+}

@@ -1,0 +1,46 @@
+package net.minecraft.world.level.gameevent;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.netty.buffer.ByteBuf;
+import java.util.Optional;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+public class BlockPositionSource implements PositionSource {
+   public static final MapCodec<BlockPositionSource> CODEC = RecordCodecBuilder.mapCodec(
+      var0 -> var0.group(BlockPos.CODEC.fieldOf("pos").forGetter(var0x -> var0x.pos)).apply(var0, BlockPositionSource::new)
+   );
+   public static final StreamCodec<ByteBuf, BlockPositionSource> STREAM_CODEC = StreamCodec.composite(
+      BlockPos.STREAM_CODEC, var0 -> var0.pos, BlockPositionSource::new
+   );
+   private final BlockPos pos;
+
+   @Override
+   public PositionSourceType<BlockPositionSource> getType() {
+      return PositionSourceType.BLOCK;
+   }
+
+   public BlockPositionSource(BlockPos var1) {
+      this.pos = var1;
+   }
+
+   @Override
+   public Optional<Vec3> getPosition(Level var1) {
+      return Optional.of(Vec3.atCenterOf(this.pos));
+   }
+
+   public static class Type implements PositionSourceType<BlockPositionSource> {
+      @Override
+      public StreamCodec<ByteBuf, BlockPositionSource> streamCodec() {
+         return BlockPositionSource.STREAM_CODEC;
+      }
+
+      @Override
+      public MapCodec<BlockPositionSource> codec() {
+         return BlockPositionSource.CODEC;
+      }
+   }
+}

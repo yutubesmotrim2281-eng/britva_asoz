@@ -1,0 +1,24 @@
+package net.minecraft.util.context;
+
+import net.minecraft.resources.ResourceLocation;
+
+public class ContextKey<T> {
+   private final ResourceLocation name;
+
+   public static <T> ContextKey<T> vanilla(String var0) {
+      return new ContextKey<>(ResourceLocation.withDefaultNamespace(var0));
+   }
+
+   public ResourceLocation name() {
+      return this.name;
+   }
+
+   public ContextKey(ResourceLocation var1) {
+      this.name = var1;
+   }
+
+   @Override
+   public String toString() {
+      return "<parameter " + this.name + ">";
+   }
+}

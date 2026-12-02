@@ -1,0 +1,142 @@
+package net.minecraft.world.entity.vehicle;
+
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.BaseCommandBlock;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+public class MinecartCommandBlock extends AbstractMinecart {
+   static final EntityDataAccessor<String> DATA_ID_COMMAND_NAME = SynchedEntityData.defineId(MinecartCommandBlock.class, EntityDataSerializers.STRING);
+   static final EntityDataAccessor<Component> DATA_ID_LAST_OUTPUT = SynchedEntityData.defineId(MinecartCommandBlock.class, EntityDataSerializers.COMPONENT);
+   private final BaseCommandBlock commandBlock = new MinecartCommandBlock.MinecartCommandBase();
+   private static final int ACTIVATION_DELAY = 4;
+   private int lastActivated;
+
+   @Override
+   public void onSyncedDataUpdated(EntityDataAccessor<?> arg0_me3d90cff1047660c) {
+      super.onSyncedDataUpdated(arg0_me3d90cff1047660c);
+      if (DATA_ID_LAST_OUTPUT.equals(arg0_me3d90cff1047660c)) {
+         try {
+            this.commandBlock.setLastOutput(this.getEntityData().get(DATA_ID_LAST_OUTPUT));
+         } catch (Throwable var3) {
+         }
+      } else if (DATA_ID_COMMAND_NAME.equals(arg0_me3d90cff1047660c)) {
+         this.commandBlock.setCommand(this.getEntityData().get(DATA_ID_COMMAND_NAME));
+      }
+   }
+
+   @Override
+   public ItemStack getPickResult() {
+      return new ItemStack(Items.COMMAND_BLOCK_MINECART);
+   }
+
+   @Override
+   protected Item getDropItem() {
+      return Items.MINECART;
+   }
+
+   @Override
+   protected void defineSynchedData(SynchedEntityData.Builder arg0_mda615cc11f1bb474) {
+      super.defineSynchedData(arg0_mda615cc11f1bb474);
+      arg0_mda615cc11f1bb474.define(DATA_ID_COMMAND_NAME, "");
+      arg0_mda615cc11f1bb474.define(DATA_ID_LAST_OUTPUT, CommonComponents.EMPTY);
+   }
+
+   @Override
+   protected void addAdditionalSaveData(CompoundTag arg0_ma2517e9b7d89bf23) {
+      super.addAdditionalSaveData(arg0_ma2517e9b7d89bf23);
+      this.commandBlock.save(arg0_ma2517e9b7d89bf23, this.registryAccess());
+   }
+
+   public MinecartCommandBlock(EntityType<? extends MinecartCommandBlock> arg0_m46690a0a36d374bd, Level arg1_m46690a0a36d374bd) {
+      super(arg0_m46690a0a36d374bd, arg1_m46690a0a36d374bd);
+   }
+
+   @Override
+   public void activateMinecart(int arg0_m8c0fd8a34234d240, int arg1_m8c0fd8a34234d240, int arg2_m8c0fd8a34234d240, boolean arg3_m8c0fd8a34234d240) {
+      if (arg3_m8c0fd8a34234d240 && this.tickCount - this.lastActivated >= 4) {
+         this.getCommandBlock().performCommand(this.level());
+         this.lastActivated = this.tickCount;
+      }
+   }
+
+   public BaseCommandBlock getCommandBlock() {
+      return this.commandBlock;
+   }
+
+   @Override
+   protected void readAdditionalSaveData(CompoundTag arg0_m4b73208d1e3673b0) {
+      super.readAdditionalSaveData(arg0_m4b73208d1e3673b0);
+      this.commandBlock.load(arg0_m4b73208d1e3673b0, this.registryAccess());
+      this.getEntityData().set(DATA_ID_COMMAND_NAME, this.getCommandBlock().getCommand());
+      this.getEntityData().set(DATA_ID_LAST_OUTPUT, this.getCommandBlock().getLastOutput());
+   }
+
+   @Override
+   public InteractionResult interact(Player arg0_m45399d3295742806, InteractionHand arg1_m45399d3295742806) {
+      return this.commandBlock.usedBy(arg0_m45399d3295742806);
+   }
+
+   @Override
+   public BlockState getDefaultDisplayBlockState() {
+      return Blocks.COMMAND_BLOCK.defaultBlockState();
+   }
+
+   public class MinecartCommandBase extends BaseCommandBlock {
+      @Override
+      public void onUpdated() {
+         MinecartCommandBlock.this.getEntityData().set(MinecartCommandBlock.DATA_ID_COMMAND_NAME, this.getCommand());
+         MinecartCommandBlock.this.getEntityData().set(MinecartCommandBlock.DATA_ID_LAST_OUTPUT, this.getLastOutput());
+      }
+
+      @Override
+      public boolean isValid() {
+         return !MinecartCommandBlock.this.isRemoved();
+      }
+
+      @Override
+      public ServerLevel getLevel() {
+         return (ServerLevel)MinecartCommandBlock.this.level();
+      }
+
+      public MinecartCommandBlock getMinecart() {
+         return MinecartCommandBlock.this;
+      }
+
+      @Override
+      public CommandSourceStack createCommandSourceStack() {
+         return new CommandSourceStack(
+            this,
+            MinecartCommandBlock.this.position(),
+            MinecartCommandBlock.this.getRotationVector(),
+            this.getLevel(),
+            2,
+            this.getName().getString(),
+            MinecartCommandBlock.this.getDisplayName(),
+            this.getLevel().getServer(),
+            MinecartCommandBlock.this
+         );
+      }
+
+      @Override
+      public Vec3 getPosition() {
+         return MinecartCommandBlock.this.position();
+      }
+   }
+}

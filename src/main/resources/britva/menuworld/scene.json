@@ -1,0 +1,13 @@
+{
+  "dimension": "minecraft:overworld",
+  "x": -28.703,
+  "y": 18.9375,
+  "z": -47.854,
+  "yaw": 147.9,
+  "pitch": -1.7,
+  "timeOfDay": 6000,
+  "player": {
+    "x": -30.5,
+    "z": -49.5
+  }
+}

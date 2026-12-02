@@ -1,0 +1,81 @@
+package net.minecraft.util.datafix;
+
+import com.mojang.datafixers.DataFixUtils;
+import com.mojang.datafixers.RewriteResult;
+import com.mojang.datafixers.TypeRewriteRule;
+import com.mojang.datafixers.Typed;
+import com.mojang.datafixers.View;
+import com.mojang.datafixers.functions.PointFreeRule;
+import com.mojang.datafixers.types.Type;
+import com.mojang.serialization.Dynamic;
+import java.util.BitSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+
+public class ExtraDataFixUtils {
+   public static <T, R> Typed<R> cast(Type<R> var0, Typed<T> var1) {
+      return new Typed<>(var0, var1.getOps(), (R)var1.getValue());
+   }
+
+   public static Dynamic<?> fixStringField(Dynamic<?> var0, String var1, UnaryOperator<String> var2) {
+      return var0.update(var1, var2x -> DataFixUtils.orElse(var2x.asString().map(var2).map(var0::createString).result(), var2x));
+   }
+
+   private static <A, B> TypeRewriteRule typePatcher(Type<A> var0, Type<B> var1) {
+      com.mojang.datafixers.RewriteResult<A,B> var2 = RewriteResult.create(View.create("Patcher", var0, var1, var0x -> var0xx -> {
+         throw new UnsupportedOperationException();
+      }), new BitSet());
+      return TypeRewriteRule.everywhere(TypeRewriteRule.ifSame(var0, var2), PointFreeRule.nop(), true, true);
+   }
+
+   public static Dynamic<?> fixBlockPos(Dynamic<?> var0) {
+      java.util.Optional<java.lang.Number> var1 = var0.get("X").asNumber().result();
+      java.util.Optional<java.lang.Number> var2 = var0.get("Y").asNumber().result();
+      java.util.Optional<java.lang.Number> var3 = var0.get("Z").asNumber().result();
+      return !var1.isEmpty() && !var2.isEmpty() && !var3.isEmpty()
+         ? var0.createIntList(IntStream.of(((Number)var1.get()).intValue(), ((Number)var2.get()).intValue(), ((Number)var3.get()).intValue()))
+         : var0;
+   }
+
+   public static Dynamic<?> blockState(String var0) {
+      return blockState(var0, Map.of());
+   }
+
+   public static Type<?> patchSubType(Type<?> var0, Type<?> var1, Type<?> var2) {
+      return var0.all(typePatcher(var1, var2), true, false).view().newType();
+   }
+
+   @SafeVarargs
+   public static <T> Function<Typed<?>, Typed<?>> chainAllFilters(Function<Typed<?>, Typed<?>>... var0) {
+      return var1 -> {
+         for (java.util.function.Function<com.mojang.datafixers.Typed<?>,com.mojang.datafixers.Typed<?>> var5 : var0) {
+            var1 = (Typed<?>)var5.apply(var1);
+         }
+
+         return var1;
+      };
+   }
+
+   public static Dynamic<?> blockState(String var0, Map<String, String> var1) {
+      com.mojang.serialization.Dynamic<net.minecraft.nbt.Tag> var2 = new Dynamic<>(NbtOps.INSTANCE, new CompoundTag());
+      Dynamic var3 = var2.set("Name", var2.createString(var0));
+      if (!var1.isEmpty()) {
+         var3 = var3.set(
+            "Properties",
+            var2.createMap(
+               var1.entrySet()
+                  .stream()
+                  .collect(Collectors.toMap(var1x -> var2.createString((String)var1x.getKey()), var1x -> var2.createString((String)var1x.getValue())))
+            )
+         );
+      }
+
+      return var3;
+   }
+}

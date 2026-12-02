@@ -1,0 +1,119 @@
+package net.minecraft.world.entity.animal;
+
+import java.util.List;
+import java.util.stream.Stream;
+import javax.annotation.Nullable;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.SpawnGroupData;
+import net.minecraft.world.entity.ai.goal.FollowFlockLeaderGoal;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ServerLevelAccessor;
+
+public abstract class AbstractSchoolingFish extends AbstractFish {
+   @Nullable
+   private AbstractSchoolingFish leader;
+   private int schoolSize = 1;
+
+   public boolean inRangeOfLeader() {
+      return this.distanceToSqr(this.leader) <= 121.0;
+   }
+
+   @Override
+   public int getMaxSpawnClusterSize() {
+      return this.getMaxSchoolSize();
+   }
+
+   @Override
+   protected void registerGoals() {
+      super.registerGoals();
+      this.goalSelector.addGoal(5, new FollowFlockLeaderGoal(this));
+   }
+
+   @Nullable
+   @Override
+   public SpawnGroupData finalizeSpawn(ServerLevelAccessor var1, DifficultyInstance var2, EntitySpawnReason var3, @Nullable SpawnGroupData var4) {
+      super.finalizeSpawn(var1, var2, var3, var4);
+      if (var4 == null) {
+         var4 = new AbstractSchoolingFish.SchoolSpawnGroupData(this);
+      } else {
+         this.startFollowing(((AbstractSchoolingFish.SchoolSpawnGroupData)var4).leader);
+      }
+
+      return var4;
+   }
+
+   public int getMaxSchoolSize() {
+      return super.getMaxSpawnClusterSize();
+   }
+
+   public boolean canBeFollowed() {
+      return this.hasFollowers() && this.schoolSize < this.getMaxSchoolSize();
+   }
+
+   public boolean isFollower() {
+      return this.leader != null && this.leader.isAlive();
+   }
+
+   @Override
+   protected boolean canRandomSwim() {
+      return !this.isFollower();
+   }
+
+   public void pathToLeader() {
+      if (this.isFollower()) {
+         this.getNavigation().moveTo(this.leader, 1.0);
+      }
+   }
+
+   public void addFollowers(Stream<? extends AbstractSchoolingFish> var1) {
+      var1.limit(this.getMaxSchoolSize() - this.schoolSize).filter(var1x -> var1x != this).forEach(var1x -> var1x.startFollowing(this));
+   }
+
+   public void stopFollowing() {
+      this.leader.removeFollower();
+      this.leader = null;
+   }
+
+   @Override
+   public void tick() {
+      super.tick();
+      if (this.hasFollowers() && this.level().random.nextInt(200) == 1) {
+         List var1 = this.level().getEntitiesOfClass(this.getClass(), this.getBoundingBox().inflate(8.0, 8.0, 8.0));
+         if (var1.size() <= 1) {
+            this.schoolSize = 1;
+         }
+      }
+   }
+
+   private void removeFollower() {
+      this.schoolSize--;
+   }
+
+   public AbstractSchoolingFish startFollowing(AbstractSchoolingFish var1) {
+      this.leader = var1;
+      var1.addFollower();
+      return var1;
+   }
+
+   public AbstractSchoolingFish(EntityType<? extends AbstractSchoolingFish> var1, Level var2) {
+      super(var1, var2);
+   }
+
+   private void addFollower() {
+      this.schoolSize++;
+   }
+
+   public boolean hasFollowers() {
+      return this.schoolSize > 1;
+   }
+
+   public static class SchoolSpawnGroupData implements SpawnGroupData {
+      public final AbstractSchoolingFish leader;
+
+      public SchoolSpawnGroupData(AbstractSchoolingFish var1) {
+         this.leader = var1;
+      }
+   }
+}

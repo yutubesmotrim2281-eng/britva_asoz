@@ -1,0 +1,33 @@
+package net.minecraft.world.entity.ai.sensing;
+
+import com.google.common.collect.ImmutableSet;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
+
+public abstract class NearestVisibleLivingEntitySensor extends Sensor<LivingEntity> {
+   protected Optional<NearestVisibleLivingEntities> getVisibleEntities(LivingEntity var1) {
+      return var1.getBrain().getMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES);
+   }
+
+   @Override
+   protected void doTick(ServerLevel var1, LivingEntity var2) {
+      var2.getBrain().setMemory(this.getMemory(), this.getNearestEntity(var1, var2));
+   }
+
+   protected abstract boolean isMatchingEntity(ServerLevel var1, LivingEntity var2, LivingEntity var3);
+
+   private Optional<LivingEntity> getNearestEntity(ServerLevel var1, LivingEntity var2) {
+      return this.getVisibleEntities(var2).flatMap(var3 -> var3.findClosest(var3x -> this.isMatchingEntity(var1, var2, var3x)));
+   }
+
+   protected abstract MemoryModuleType<LivingEntity> getMemory();
+
+   @Override
+   public Set<MemoryModuleType<?>> requires() {
+      return ImmutableSet.of(this.getMemory());
+   }
+}

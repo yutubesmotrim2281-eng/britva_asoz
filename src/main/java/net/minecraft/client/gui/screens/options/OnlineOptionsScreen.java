@@ -1,0 +1,70 @@
+package net.minecraft.client.gui.screens.options;
+
+import com.mojang.datafixers.util.Unit;
+import com.mojang.serialization.Codec;
+import java.util.ArrayList;
+import java.util.List;
+import javax.annotation.Nullable;
+import net.minecraft.Optionull;
+import net.minecraft.world.Difficulty;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+
+@OnlyIn(Dist.CLIENT)
+public class OnlineOptionsScreen extends OptionsSubScreen {
+   private static final Component TITLE = Component.translatable("options.online.title");
+   @Nullable
+   private OptionInstance<Unit> difficultyDisplay;
+
+   @Override
+   protected void init() {
+      super.init();
+      if (this.difficultyDisplay != null) {
+         AbstractWidget var1 = this.list.findOption(this.difficultyDisplay);
+         if (var1 != null) {
+            var1.active = false;
+         }
+      }
+   }
+
+   private OptionInstance<?>[] options(Options var1, Minecraft var2) {
+      ArrayList<OptionInstance<?>> var3 = new ArrayList<>();
+      var3.add(var1.realmsNotifications());
+      var3.add(var1.allowServerListing());
+      net.minecraft.client.OptionInstance<com.mojang.datafixers.util.Unit> var4 = Optionull.map(
+         var2.level,
+         var0 -> {
+            Difficulty difficulty = var0.getDifficulty();
+            return new OptionInstance<Unit>(
+            "options.difficulty.online",
+            OptionInstance.noTooltip(),
+            (var1x, var2x) -> difficulty.getDisplayName(),
+            new OptionInstance.Enum<>(List.of(Unit.INSTANCE), Codec.EMPTY.codec()),
+            Unit.INSTANCE,
+            var0x -> {}
+         );
+         }
+      );
+      if (var4 != null) {
+         this.difficultyDisplay = var4;
+         var3.add(var4);
+      }
+
+      return var3.toArray(new OptionInstance[0]);
+   }
+
+   public OnlineOptionsScreen(Screen var1, Options var2) {
+      super(var1, var2, TITLE);
+   }
+
+   @Override
+   protected void addOptions() {
+      this.list.addSmall(this.options(this.options, this.minecraft));
+   }
+}

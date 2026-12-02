@@ -1,0 +1,28 @@
+package net.minecraft.world.item;
+
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.SkullBlockEntity;
+
+public class PlayerHeadItem extends StandingAndWallBlockItem {
+   @Override
+   public void verifyComponentsAfterLoad(ItemStack var1) {
+      ResolvableProfile var2 = var1.get(DataComponents.PROFILE);
+      if (var2 != null && !var2.isResolved()) {
+         var2.resolve().thenAcceptAsync(var1x -> var1.set(DataComponents.PROFILE, var1x), SkullBlockEntity.CHECKED_MAIN_THREAD_EXECUTOR);
+      }
+   }
+
+   public PlayerHeadItem(Block var1, Block var2, Item.Properties var3) {
+      super(var1, var2, Direction.DOWN, var3);
+   }
+
+   @Override
+   public Component getName(ItemStack var1) {
+      ResolvableProfile var2 = var1.get(DataComponents.PROFILE);
+      return var2 != null && var2.name().isPresent() ? Component.translatable(this.descriptionId + ".named", var2.name().get()) : super.getName(var1);
+   }
+}

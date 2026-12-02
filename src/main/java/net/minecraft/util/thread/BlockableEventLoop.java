@@ -1,0 +1,168 @@
+package net.minecraft.util.thread;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Queues;
+import com.mojang.jtracy.TracyClient;
+import com.mojang.jtracy.Zone;
+import com.mojang.logging.LogUtils;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import javax.annotation.CheckReturnValue;
+import net.minecraft.ReportedException;
+import net.minecraft.SharedConstants;
+import net.minecraft.util.profiling.metrics.MetricCategory;
+import net.minecraft.util.profiling.metrics.MetricSampler;
+import net.minecraft.util.profiling.metrics.MetricsRegistry;
+import net.minecraft.util.profiling.metrics.ProfilerMeasured;
+import org.slf4j.Logger;
+
+public abstract class BlockableEventLoop<R extends Runnable> implements TaskScheduler<R>, ProfilerMeasured, Executor {
+   public static final long BLOCK_TIME_NANOS = 100000L;
+   private final String name;
+   private static final Logger LOGGER = LogUtils.getLogger();
+   private final Queue<R> pendingRunnables = Queues.newConcurrentLinkedQueue();
+   private int blockingCount;
+
+   protected void doRunTask(R var1) {
+      try (Zone var2 = TracyClient.beginZone("Task", SharedConstants.IS_RUNNING_IN_IDE)) {
+         var1.run();
+      } catch (Exception var7) {
+         LOGGER.error(LogUtils.FATAL_MARKER, "Error executing task on {}", this.name(), var7);
+         if (isNonRecoverable(var7)) {
+            throw var7;
+         }
+      }
+   }
+
+   protected BlockableEventLoop(String var1) {
+      this.name = var1;
+      MetricsRegistry.INSTANCE.add(this);
+   }
+
+   public <V> CompletableFuture<V> submit(Supplier<V> var1) {
+      return this.scheduleExecutables() ? CompletableFuture.supplyAsync(var1, this) : CompletableFuture.completedFuture((V)var1.get());
+   }
+
+   protected abstract boolean shouldRun(R var1);
+
+   @Override
+   public String name() {
+      return this.name;
+   }
+
+   public void executeIfPossible(Runnable var1) {
+      this.execute(var1);
+   }
+
+   @Override
+   public void schedule(R var1) {
+      this.pendingRunnables.add((R)var1);
+      LockSupport.unpark(this.getRunningThread());
+   }
+
+   public int getPendingTasksCount() {
+      return this.pendingRunnables.size();
+   }
+
+   public boolean pollTask() {
+      R var1 = this.pendingRunnables.peek();
+      if (var1 == null) {
+         return false;
+      }
+
+      if (this.blockingCount == 0 && !this.shouldRun((R)var1)) {
+         return false;
+      }
+
+      this.doRunTask(this.pendingRunnables.remove());
+      return true;
+   }
+
+   protected void dropAllTasks() {
+      this.pendingRunnables.clear();
+   }
+
+   public static boolean isNonRecoverable(Throwable var0) {
+      return var0 instanceof ReportedException var1
+         ? isNonRecoverable(var1.getCause())
+         : var0 instanceof OutOfMemoryError || var0 instanceof StackOverflowError;
+   }
+
+   protected void runAllTasks() {
+      while (this.pollTask()) {
+      }
+   }
+
+   @CheckReturnValue
+   public CompletableFuture<Void> submit(Runnable var1) {
+      if (this.scheduleExecutables()) {
+         return this.submitAsync(var1);
+      }
+
+      var1.run();
+      return CompletableFuture.completedFuture(null);
+   }
+
+   @Override
+   public List<MetricSampler> profiledMetrics() {
+      return ImmutableList.of(MetricSampler.create(this.name + "-pending-tasks", MetricCategory.EVENT_LOOPS, this::getPendingTasksCount));
+   }
+
+   @Override
+   public void execute(Runnable var1) {
+      if (this.scheduleExecutables()) {
+         this.schedule(this.wrapRunnable(var1));
+      } else {
+         var1.run();
+      }
+   }
+
+   public boolean isSameThread() {
+      return Thread.currentThread() == this.getRunningThread();
+   }
+
+   public void executeBlocking(Runnable var1) {
+      if (!this.isSameThread()) {
+         this.submitAsync(var1).join();
+      } else {
+         var1.run();
+      }
+   }
+
+   public void managedBlock(BooleanSupplier var1) {
+      this.blockingCount++;
+
+      try {
+         while (!var1.getAsBoolean()) {
+            if (!this.pollTask()) {
+               this.waitForTasks();
+            }
+         }
+      } finally {
+         this.blockingCount--;
+      }
+   }
+
+   protected abstract Thread getRunningThread();
+
+   protected void waitForTasks() {
+      Thread.yield();
+      LockSupport.parkNanos("waiting for tasks", 100000L);
+   }
+
+   protected boolean scheduleExecutables() {
+      return !this.isSameThread();
+   }
+
+   private CompletableFuture<Void> submitAsync(Runnable var1) {
+      return CompletableFuture.supplyAsync(() -> {
+         var1.run();
+         return null;
+      }, this);
+   }
+}

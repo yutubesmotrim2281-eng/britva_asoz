@@ -1,0 +1,98 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'britva'
+version = '1.21.4-restored'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    withSourcesJar()
+}
+
+dependencies {
+    implementation fileTree(dir: 'lib', include: ['*.jar'])
+}
+
+application {
+    mainClass = 'paznoprads.Launcher'
+    applicationDefaultJvmArgs = [
+        '-Xmx4G',
+        '--enable-native-access=ALL-UNNAMED',
+        '-Dfile.encoding=UTF-8',
+        '-Dstdout.encoding=UTF-8',
+        '-Dstderr.encoding=UTF-8'
+    ]
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+    options.compilerArgs.addAll(['-proc:none', '-Xmaxerrs', '500', '-Xmaxwarns', '100'])
+    options.fork = true
+    options.forkOptions.memoryMaximumSize = '8G'
+}
+
+tasks.withType(ProcessResources).configureEach {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+tasks.named('jar') {
+    manifest {
+        attributes('Main-Class': application.mainClass.get())
+    }
+    doFirst {
+        // Resolve sibling libraries through the JAR manifest in installDist.
+        // cmd.exe truncates the expanded 91-library classpath on long paths.
+        manifest.attributes('Class-Path': configurations.runtimeClasspath.files
+            .collect { it.name }.sort().join(' '))
+    }
+}
+
+tasks.named('startScripts') {
+    doLast {
+        String original = windowsScript.getText('UTF-8')
+        def classpathLines = original.readLines().findAll { it.startsWith('set CLASSPATH=') }
+        if (classpathLines.size() != 1) {
+            throw new GradleException('Expected one Windows launcher classpath declaration.')
+        }
+        String mainJarName = tasks.named('jar').get().archiveFileName.get()
+        windowsScript.setText(original.replace(classpathLines[0],
+            'set CLASSPATH=%APP_HOME%/lib/' + mainJarName), 'UTF-8')
+    }
+}
+
+tasks.register('runClient', JavaExec) {
+    group = 'application'
+    description = 'Запускает восстановленный клиент в локальной папке build/run.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = application.mainClass
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    jvmArgs(application.applicationDefaultJvmArgs)
+    systemProperty 'minecraft.launcher.brand', 'Britva source development'
+    doFirst {
+        def gameDirectory = layout.buildDirectory.dir('run').get().asFile
+        def assetsDirectory = providers.gradleProperty('assetsDir')
+            .map { file(it) }
+            .getOrElse(new File(gameDirectory, 'assets'))
+        gameDirectory.mkdirs()
+        assetsDirectory.mkdirs()
+        workingDir(gameDirectory)
+        setArgs([
+            '--username', providers.gradleProperty('devUsername').getOrElse('@pasterplace'),
+            '--version', '1.21.4',
+            '--gameDir', gameDirectory.absolutePath,
+            '--assetsDir', assetsDirectory.absolutePath,
+            '--assetIndex', '19',
+            '--accessToken', '0',
+            '--userType', 'legacy',
+            '--versionType', 'release'
+        ])
+    }
+}
+
+apply from: 'gradle/assets.gradle'
